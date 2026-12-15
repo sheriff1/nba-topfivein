@@ -1,6 +1,8 @@
 """Shared helpers for the supplementary backfill scripts (fetch_*.py)."""
 import math
 
+import psycopg2
+
 
 def has_data(value):
     """True if any leaf value (in nested dicts/lists/tuples) is a real value.
@@ -32,3 +34,25 @@ def load_endpoint(endpoint_cls, **kwargs):
         return endpoint_cls(**kwargs)
     except AttributeError:
         return None
+
+
+def rollback_or_reconnect(conn, cur, connect):
+    """Roll back the failed transaction, reconnecting if the server dropped us.
+
+    The backfill scripts hold one connection open while they wait on slow NBA
+    API calls. A long wait can leave that connection dead (Neon closes idle
+    connections), and rolling back a dead connection raises, which used to
+    crash the script and stop the whole pipeline. Returns (conn, cur), either
+    the originals or a fresh pair, so the caller's retry loop carries on.
+    """
+    try:
+        conn.rollback()
+        return conn, cur
+    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+        for closable in (cur, conn):
+            try:
+                closable.close()
+            except Exception:
+                pass
+        new_conn = connect()
+        return new_conn, new_conn.cursor()
