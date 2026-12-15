@@ -25,7 +25,7 @@ import time
 from datetime import datetime
 import random
 import psycopg2
-from backfill_utils import has_data, load_endpoint
+from backfill_utils import has_data, load_endpoint, rollback_or_reconnect
 
 # ── Header patch ─────────────────────────────────────────────────────────────
 NBA_STATS_HEADERS = {
@@ -188,7 +188,7 @@ def main():
                 break
 
             except Exception as e:
-                conn.rollback()
+                conn, cur = rollback_or_reconnect(conn, cur, db_connect)
                 if isinstance(e, (AttributeError, ValueError)):
                     bad_data_games.append(game_id)
                     print(f"⚠️  bad data — skipping (no retry): {e}")
