@@ -56,3 +56,37 @@ def rollback_or_reconnect(conn, cur, connect):
                 pass
         new_conn = connect()
         return new_conn, new_conn.cursor()
+
+
+def safe_rollback(conn):
+    """Roll back, ignoring a connection the server has already dropped.
+
+    For error handlers that only want to clean up: a dead connection makes
+    rollback() raise, which would mask the original error and crash the run.
+    """
+    try:
+        conn.rollback()
+    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+        pass
+
+
+def ensure_connection(conn, connect):
+    """Return conn if it still answers, otherwise a fresh connection from connect().
+
+    Call this after a slow step (an NBA API call) and before DB writes, for
+    scripts whose helpers take a connection and so cannot reconnect themselves.
+    """
+    if not conn.closed:
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT 1")
+            cur.close()
+            conn.rollback()  # end the transaction the ping opened
+            return conn
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            pass
+    try:
+        conn.close()
+    except Exception:
+        pass
+    return connect()
