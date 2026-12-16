@@ -20,6 +20,7 @@ import warnings
 from team_constants import TEAM_ABBR_TO_ID
 from season_utils import calendar_season
 from game_status import final_game_ids, needs_status_check, should_skip
+from backfill_utils import ensure_connection, safe_rollback
 import psycopg2
 from psycopg2.extras import Json
 import requests
@@ -415,7 +416,7 @@ def insert_game_stats_to_db(conn, game_id, game_date, team_stats, season):
             ))
         conn.commit()
     except Exception as e:
-        conn.rollback()
+        safe_rollback(conn)
         print(f"      ⚠️  Could not insert game_stats: {e}")
 
 def aggregate_season_stats(game_stats_list):
@@ -457,7 +458,7 @@ def clear_season_data(conn, season):
         print(f"🗑️  Cleared old data for season {season}")
     except Exception as e:
         print(f"⚠️  Could not clear old season data: {e}")
-        conn.rollback()
+        safe_rollback(conn)
     finally:
         cur.close()
 
@@ -556,7 +557,7 @@ def record_games(conn, game_details, season):
             print(f"  ⚠️  {missing_teams} games with unresolved team info")
     except Exception as e:
         print(f"⚠️  Could not record games: {e}")
-        conn.rollback()
+        safe_rollback(conn)
     finally:
         cur.close()
 
@@ -594,7 +595,7 @@ def store_season_stats(conn, season_avg, game_counts, team_mapping, season):
         
     except Exception as e:
         print(f"❌ Error storing stats: {e}")
-        conn.rollback()
+        safe_rollback(conn)
         raise
     finally:
         cur.close()
@@ -691,6 +692,7 @@ def main():
             all_game_stats.append(game_stats)
             # Insert game_stats directly into database
             game_date = next((g['game_date'] for g in game_details if g['game_id'] == game_id), datetime.now().date())
+            conn = ensure_connection(conn, connect_db)  # the NBA call above can outlast the connection
             insert_game_stats_to_db(conn, game_id, game_date, game_stats, season)
             mark_game_collected(conn, game_id)  # Mark as collected
             if i % 25 == 0:
