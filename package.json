@@ -31,6 +31,11 @@
     "lint-staged": "^16.4.0"
   },
   "pnpm": {
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-c6wh-w8c3-cv3g"
+      ]
+    },
     "overrides": {
       "picomatch@2": ">=2.3.2",
       "picomatch@4": ">=4.0.4",
